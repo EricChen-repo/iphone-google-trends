@@ -1,0 +1,287 @@
+---
+title: "Analysis of the Culture Significance of the iPhone"
+author: "Eric Chen & Ethan Chu "
+date: "`r Sys.Date()`"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+library(broom)
+library(forecast)
+
+
+iphone_trend <- read.csv("C:/Users/EChu/Downloads/trendsofiphone20072026.csv")
+```
+
+## 1. Abstract 
+This paper takes a time series data from Google search data relating to iPhones and applies methods learned in STA137. First, classical decomposition is used to isolate and eliminate the trend and seasonal components, leaving just the residuals. Then, an ARMA mdoel is fitted to the residuals, with crtierion to choose specific p and q values. We then use this full model to forecast search trends into the future. Lastly, we consider spectral analysis as an alternative to ARMA modeling.
+<!-- We should return to this after we finish all of our work -->
+
+# 2. Introduction
+The first iPhone by Apple was released to the public on June 29th 2007 and it revolutionized how the world viewed mobile phones. It redefined what a smartphone was with it's endless amount of features. Since then, Apple has since released 50 new models of the iPhone and is the most recognizable smartphone in the world.
+
+Today in the United States, Apple makes up 50% of the total market share of iPhones, competing with Samsung and Motorola at 24% and 12%, respectively as of Q3 of 2025. However, if we look globally it only takes up 18% of the share, competing with Samsung and Xiaomi with 19% and 14% of the market share respectively. The gradual rise in competition between producers in the global phone market raises the question, will the iPhone lose it's prestigious branding as the best smartphone in the world? Throughout this paper, we will be exploring this notion through a time series perspective, evaluating the interest of the iPhone through searches on Google before seeing the implication of it's relevance over the next three years.
+
+We will first discuss the origin of our data before beginning a exploratory data analysis (EDA) on our search data of the word "iPhone" and it's derivatives such as "iPhone 4" from Google Trends from January 1st 2007 to Janurary 1st 2025. We will examine the summary statistics of trend in-relation to time, the time series plot and the autocorrelation graph. By conducting EDA, we will be able to determine that weakly stationarity conditions are satisfied and if there any outliers that need to be investigated. If necessary we will also conduct a transformation of variables to continue our analysis. Once we verify that our data is cleaned we will then begin analysis and subsequent discussion of each time series which will culminate in a forecast 36 months into the future. 
+
+# 3. Data Description
+
+Our data describes the global trend of the word "iPhone" from January 1st 2007 to January 1st 2026 originates from the Google's Knowledge Graph Technology from it's News Initiative team. This technology detects what topics people are following over a period of time. The topics are clustered together that the technology perceive as related and trending together. For example, our dataset includes derivatives such as the iPhone 6 and the latest iPhone 16. The trend realizations in our sample according to Google, are based on the absolute volume and relative spike in volume that are also normalized which gives us the 0-100 scale that is shown on the time series plot as trend is the percentage of the volume of the topic's peak popularity. An instance of this in action is 2010 searches was 33% of the peak of iPhone searches in 2013.
+
+## 3.1 Summary Statistics
+
+```{r data viz, echo=FALSE, message=FALSE}
+# Summary Statistics
+
+summary <- t(data.frame(
+  Trend = c(fivenum(iphone_trend$Iphone), sd(iphone_trend$Iphone), mean(iphone_trend$Iphone)),
+  row.names = c('Min','Q1','Med','Q3','Max','SD', 'Mean')))
+
+knitr::kable(summary, caption= "Summary Statistics")
+
+```
+
+As we are examining from January 1st 2007 - January 1st we will be examining 19 years of data that is broken into 227 monthly realizations. From the summary statistics table, our data can rage from 2 to 100 which emergence of the iPhone from being a new product to becoming the premier product. The average trend is 44.06 which demonstrates that on a given month on average, we would expect search traffic to be around 44.06% of it's peak search volume.  The standard deviation is 14.65 which shows that given a typical month, we would expect the realization to deviate from the mean by 14.65 units. This could be reflecting the seasonality we observed in our time series plot causing a moderate amounts of variability. 
+
+## 3.2 Raw Time Series Plot
+
+```{r model, echo= FALSE}
+# Time Series Model
+phone.model <- ts(data = iphone_trend$Iphone, 
+                  start = 2007, 
+                  frequency=12)
+
+plot(phone.model, main = "Search Data of 'iPhone' and Derviatives' (2007-2026)", ylab = "Trend")
+mtext("Figure 1: Time Series Plot of Raw Data", side = 1, line = 4)
+```
+
+By looking at our raw time series model, we first noticed the gradual growth of the trendiness of the iPhone from 2007 to 2011 as it slowly defined itself as the premier player of the phone market. We can also see these at outliers but could give real world perspective on the rapid growth of technology at the time. We then noticed the massive spikes in popularity from 2011 - 2015. These spikes could be seen as outliers in a statistic perspective but in a real world perspective these display the rapid growth stage of the iPhone. During this period, Apple came out with iPhone 4, 5 and 6 series' it's best selling phones to date. 
+
+After this period, the trend of the iPhone stabilized and continued a smaller and annual seasonal pattern where with each new phone being released to the public there would be a corresponding spike in trend in September/August. More recently, we have observed search volume return to the period when Apple saw it's peak popularity so not only will be exploring the mounting competition that Apple is facing but if the upcoming releases could be as culturally impactful as those in 2011-2015.
+# 4. Data Analysis
+
+## 4.1 Data Transformation
+We determined that at this stage of the analysis, variance stabilization is not necessary. From an interpretation standpoint the variance seems to stabilize as iPhone matured in the market and this is a result of a growing product. If we removed the earlier years from our study, it would increase bias in our analysis. Moreover, the data seems to have an downward trend and annual seasonality so by conducting a classical decomposition of our time series, we will be expecting our remaining errors to be weakly stationary which creates a constant variance and mean.
+
+## 4.2 Trend & Seasonal Elimination
+
+We choose to break down our time series dataset into an additive model, composed of a trend, seasonal, and random component. This is modeled by the equation $$X_t=m_t+s_t+Y_t,\qquad{t\in{T}}$$
+First, we decide to estimate the seasonality component using a moving average estimation. We first remove trend data with a moving average filter, and then average the remainder per month to estiamate seasonality per month. The results are shown in the table below.
+
+```{r,echo= FALSE, warning = FALSE}
+# Use Method 2 (MA elimination) as outlined in pg 17-18 of lecture notes Example 1.4.1
+# 1. Trend estimation (for estimating seasonality later)
+hatm = stats::filter(phone.model, sides=2, c(.5,rep(1,11),.5)/12)
+
+# 2. Seasonality Elimination -> n = 228, d = 12, N = 19, q = 6
+n <- floor(length(phone.model) / 12) * 12
+A = matrix(phone.model, ncol=12, byrow="TRUE")
+M = matrix(hatm, ncol=12, byrow="TRUE")
+mu = array(0,12)
+for (k in 1:6) mu[k] = sum(A[2:6,k]-M[2:6,k])/5 #k < q
+for (k in 7:12) mu[k] = sum(A[1:5,k]-M[1:5,k])/5 # k > q
+hats = rep(mu-mean(mu), n/12)
+hats[n + 1] = hats[1] # 229 months since it includes Jan 2026 (extra month)
+
+names(hats) = c('Jan','Feb','Mar','Apr','May','June','July','Aug','Sept','Oct','Nov','Dec')
+knitr::kable(t(data.frame(hats[1:12])), row.names = F, digits = 4, caption = "Estimated Seasonal Components")
+```
+
+After removing the estimated seasonality from our data, all that is left is to eliminate our trend component. We chose to use a second order differencing method at lag 12, since our other methods (polynomial estimation, moving average filter) seemed to still display some significant nonstationarity in the remaining residuals. Additioanlly, we choose to do both second order differencing as well as lag 12 differencing because it should bring our time series residuals closest to stationarity.
+The plot below shows the process of deseasonalizing and detrending our time series. What is left should be the random component, which should display stationary time series features.
+
+```{r, include = FALSE, warning = FALSE}
+# 3. Trend Re-estimation (Removing trend)
+deseasoned <- phone.model - hats #deseason data
+
+index <- 1:length(phone.model)
+lsfit <- lm(deseasoned ~ index)
+       
+# diff
+diffresids <- diff(deseasoned, differences = 2, lag = 12) 
+
+par(mfrow=c(2,2), oma=c(0,0,2,0), mar = c(2,2,2,2), ann = F)
+plot(phone.model); mtext('Original Time Series')
+plot(hats, type = 'l'); mtext('Estimated Seasonality')
+plot(deseasoned); mtext('Deseasonalized Data')
+plot(diffresids); mtext('Deseasoned + Detrended Data');
+mtext("Figure 2: Time Series Plots of Original and Deseasonalized including Estimated Seasonality", side = 1, line = 4)
+```
+
+# 4.3 Analyzing the residuals:
+The QQ-plot of the residuals are fitted close to the QQ-line, so we can assume that the residuals are somewhat close to Normality. However, visual inspection of the residuals time series plot and its Ljung-Box test show that there is still dependence in the residuals, since the Ljung-Box tested is rejected at any significant $H_0$ value.
+```{r, echo= FALSE}
+knitr::kable(tidy(Box.test(diffresids))); qqnorm(diffresids); qqline(diffresids)
+
+resids <- na.omit(diffresids)
+
+# Should we mention this part below in the write up???
+# I also tried the decompose() function in r, which should do it automatically - the ljung-box test is still significantly small
+# There is also the adf.test() function (in tseries library) that says residuals are stationary, but there was no example in the lecutre notes so I don't know if its a valid use case
+
+mtext("Figure 3: Residual Analysis Plots", side = 1, line = 4)
+```
+## 4.4 Analyzing the Rough Component
+With the detrended and deseasonalized data leaving only our random component, which should be approximately weakly stationary, we will proceed to fit an autoregressive moving average (AMRA) model to capture the remaining dependencies of the residuals.
+
+```{r, echo = FALSE}
+par(mfrow = c(1,2), mar = c(4,4,3,1), oma = c(2,0,0,0))
+
+acf(resids, lag.max = 100)
+pacf(resids, lag.max = 100)
+
+mtext("Figure 4: ACF & PACF Plots", side = 1, outer = TRUE, line = 0.5, adj = 0.5)
+```
+
+For this model we considered four candidates based off of the Autocorrelation Function (ACF) and Partial Autocorrelation Function (PACF) plots in Figure 4. We observed that the ACF plot seems to taper off and experience exponential decay. While the PACF, seems to cuts off around $p = 1$ or $p = 2$ this leads us to make an AR(1) and AR(2) as our leading candidates. It could also be argued that both plots taper off at their first lags thus we will also consider an ARMA(1,1) model as well. When evaluating these models we consider the effects of fitting an extra $\phi_n$ or $\theta_n$ based off of their P/ACF plots in Figure 5 and Akaike Information Criteria (AIC) in Table 3.
+One important observation before fully evaluating the ACF and PACF plots is that throughout our modeling is a seasonalized spike is still present and despite every mechanism we attempted to remedy the spike.  We also wanted to formally check goodness of fit through the Ljune-Box test, which we obtained a p-value of 2.2e-16 for all three candidate models, which at any reasonable significance level, we would reject the null hypothesis for which in our case is that our data have no serial auto-correlations. At this point of our analysis, we began to believe that this would require methodology beyond the scope of our knowledge. This led us to hypothesize that the seasonality we observed is so consistent that it has influenced the expected value of our residuals at those lags which leads to that persistent spike in our plots. This is also reflected in our classical decomposition's P/ACF plots with lags 12, 24 and 36 having similar spikes in an auto-regressive manner. With that in mind, we are leaving those residual spikes within our model, at the expense of increased variance and inaccuracy in our forecasting of the search trends of "iPhone" in the next 36 months.
+
+
+```{r, echo = FALSE}
+
+AR1 <- arima(diffresids, order=c(1,0,0))
+AR2 <- arima(diffresids, order=c(2,0,0))
+ARMA11 <- arima(diffresids, order=c(1,0,1))
+
+par(mfrow = c(3,2), mar = c(4,4,3,1), oma = c(2,0,0,0))
+acf(residuals(AR1), main="Model 1 Residual ACF")
+pacf(residuals(AR1), main="Model 1 Residual PACF")
+acf(residuals(AR2), main="Model 2 Residual ACF")
+pacf(residuals(AR2), main="Model 2 Residual PACF")
+acf(residuals(ARMA11), main="Model 4 Residual ACF")
+pacf(residuals(ARMA11), main="Model 4 Residual PACF")
+
+mtext("Figure 5: Candidate ARMA Model ACF/PACF Plots",side = 1, outer = TRUE, line = 0.5, adj = 0.5)
+
+testar1 = Box.test(AR1$residuals, lag = 24, type = "Ljung-Box", fitdf = 1)
+testar2 = Box.test(AR2$residuals, lag = 24, type = "Ljung-Box", fitdf = 2)
+testarma11 = Box.test(ARMA11$residuals, lag = 24, type = "Ljung-Box", fitdf = 3)
+knitr::kable(data.frame(
+  'Model' = c('AR(1)','AR(2)','ARMA(1,1)'),
+  'p-value' = c('<2.2e-16','<2.2e-16','<2.2e-16'),
+  caption = 'Ljung-Box Tests of Models'
+))
+
+knitr::kable(data.frame(AR2$coef), col.names = 'AR(2) Coefficients')
+
+knitr::kable(AIC(AR1,AR2,ARMA11), caption = "AIC Table") # AR(2) best choice
+
+```
+In Figure 5, the AR(1) residual ACF and PACF show a few spikes outside of the 95% confidence interval, suggesting that minor dependencies may still remain in the residuals. When examining the AR(2) model, nearly all spikes fall within the confidence interval, this means that the model has largely removed the serial dependence and that the residuals display a white noise pattern. A similar pattern is observed for the ARMA(1,1) model. This leads us to choose between AR(2) and ARMA(1,1) through our AIC table. According to our table, AR(2) has a value of 1600.377 while ARMA(1,1) has a value of 1602.344. When evaluating AIC, if the values are close the models can be considered to be roughly equally good choices. However, we selected AR(2) to model the rough component of our data because it relies only on autoregressive terms, making it simpler to interpret and fit.
+
+By choosing an AR(2) model, we can then apply the Durbin-Levinson Algorithm to estimate our $\phi$s. This method is preferred over the innovations algorithm as our time series is stationary and over predicting through the infinite past as it is not an ARMA model. This conveniently allows us to exploit the Yule-Walker method and arrive at the following equation:
+$$ X_t = -0.1679 + 0.1913X_{t-1} + 0.2247X_{t-2} + \varepsilon_t $$
+
+This estimation shows that given an observation at time t, we expect the realization to decrease by -.1678 but increase by .1913 times by the previous realization and by .2247 by the realization two lags ago. This means that the previous first and second lags have modest influence in predicting the new realization. 
+
+Through analyzing our residual P/ACF plots and determining ARMA modeling candidates, we were able to obtain an AR(2) model and use it to describe what the data's rough component is and to handle our autocorrelations barring a particular seasonalized spike.
+
+## 4.5 Spectral Analysis
+```{r spectral, echo = FALSE}
+
+iphone_spec <- spec.pgram(phone.model,taper=0,log = c("no"))
+top <- order(iphone_spec$spec, decreasing = TRUE)[1:2]
+abline(v=1/12, lty =2)
+abline(v=1, lty =2)
+mtext("Figure 6: Original Periodogram", side = 1, line = 6)
+
+i <- which.min(abs(iphone_spec$freq - 1/12))
+
+u = qchisq(.05, 2); l = qchisq(.95, 2)
+
+# Too wide, will need to use a smoothing procedure.
+
+ci_table <- data.frame(
+  Peak = c("Peak 1", "Peak 2"),
+  Lower_Bound = round(c(2*iphone_spec$spec[1]/l, 2*iphone_spec$spec[i]/l),2),
+  Upper_Bound = round(c(2*iphone_spec$spec[1]/u, 2*iphone_spec$spec[i]/u),2)
+)
+
+knitr::kable(ci_table, caption = "95% Confidence Intervals for Spectral Density Peaks")
+
+
+k = kernel("daniell",5)
+iphone_dspec <- spec.pgram(phone.model,k, taper=0,log = c("no"))
+mtext("Figure 7: Periodogram witm Smoothing via Daniell Kernel", side = 1, line = 6)
+
+
+i <- which.min(abs(iphone_spec$freq - 1/12))
+
+cid_table <- data.frame(
+  Peak = c("Peak 1", "Peak 2"),
+  Lower_Bound = round(c(2*iphone_dspec$spec[1]/l, 2*iphone_dspec$spec[i]/l),2),
+  Upper_Bound = round(c(2*iphone_dspec$spec[1]/u, 2*iphone_dspec$spec[i]/u),2)
+)
+
+knitr::kable(cid_table, caption = "95% Confidence Intervals for Spectral Density Peaks from Smoothed Periodogram")
+```
+To further evaluate our hypothesis, we will conduct a spectral analysis. This method instead decomposing the time series with respect to time it breaks our time series into frequency components that identifies dominant cyclical patterns. By examining the periodogram, we can determine whether significant peaks occur at frequencies corresponding to our suspected seasonal cycle. Moreover, we will be establishing a 95% confidence intervals to infer the true magnitude of the peaks.
+
+By looking at the original periodogram (Figure 6) we observe that our strongest spikes are at 0 and 1. We also see at varying other frequencies that there is smaller spikes. This means that there is a low-frequency component and an annual cycle in trends as we saw in our classical decomposition. In table 4, there are 95% confidence intervals of the peaks at where the frequency is 0 and 1, respectively to determine the true magnitude. We determined that these bands were too wide and decided to do a Daniell kernel with a span of 5 to explore if we could obtain more stable estimates of our spectral density by stabilizing the variance and smoothing our periodogram.
+
+By fitting a Daniell kernel (Figure 7), we see that our periodogram noticably smoother. It seems like if we fitted more kernels we could have overfitted our span but the peaks still remain with our current span. However, when we built confidence intervals we had managed to reduce the second peak's upper bound has reduced by 6434.47 which is substantial. So the Daniell kernel with a span of 5 provides a better estimate of spectral density while keeping the cyclical patterns in our data. 
+
+Overall, our spectral analysis provides further evidence that our time series has persistent seasonal behavior that may be difficult to remedy with the current methods available.
+
+## 4.6 Forecasting
+Now that we have decomposed our time series rendering it weakly stationary and chose an AR(2) model to represent our rough component, we can now forecast 36 months into the future to see how the search volume of "iPhone" changes. For the smooth component, means we will be adding our moving average polynomial that we obtained from detrending and the original seasonality of our data that is repeated over the 36 months span. For the rough component, we will be adding the AR(2) model that we described earlier. This leads us to create a forecast that is reflected in Figure 8. 
+
+```{r, echo = FALSE}
+
+phone.yw <- ar.yw(diffresids, order.max = 2)
+
+t_future <- (229 + 1):(229 + 36)
+pred <- predict(phone.yw, n.ahead = 36)
+trendforecast <- predict(lsfit, newdata = data.frame(index = t_future))
+seasonalforecast <- rep(hats[1:12], length.out = 36)
+
+forecast <- trendforecast + seasonalforecast + pred$pred
+
+forecast_ts <- ts(forecast,
+                  start = c(2026, 1),
+                  frequency = 12)
+
+combined <- ts(c(phone.model,forecast_ts), 
+                 start = 2007,
+                 frequency = 12)
+
+the.plot <- plot(combined, main = "Forecasted Search Trends for 'iPhone'",ylab = "Trend")
+lines(forecast_ts, col="green", lwd=2)
+mtext("Figure 8: Original Time Series Plot Forecasted 36 months", side = 1, line = 4)
+```
+
+In figure 8, the green highlighted lines represent the forecasts and immediately we can see the trend is relatively upward and seasonality persists. A key characteristic observed is that our forecast seems to be trending upward in comparison to past years. One potential explanation is because of the residual not being able to be remedied, it artificially raised our overall trend. This raises a major question about the seasonalized residual and  the accuracy of our forecast since if were able to handle that seasonal trend, a question could be raised that would our forecast be subject to more variation within it's each? Currently, there is little variation in the peak months in-comparison to past years the series decays quickly before it jolts up again.
+
+A counter argument could be raised that with our AR(2) treats the previous two lags more influentially. We can see that early in our forecast where we see a slight decline before the trend and seasonality pushed the trend back forward as the rough-component declined. However, we must note that as we look further out the accuracy our forecast declines. 
+
+Overall, with our model's limitations in mind, our 36 month forecast has shown that iPhone search volume will remain strong even with seasonality causing an annual spike in trends likely linked to a new version release in September annually. 
+
+
+# 5. Conclusion
+In this analysis, we have decomposed the search data on the iPhone as a percentage of search volume. Initially, our data seemed exhibit non-stationary features, a non-constant mean and variance. We determined that to retain real world interpretability and bias, we did not transform our data or remove any outliers. We then decomposed our time series into it's smooth components and rough components. 
+
+In our smooth component we estimated our trend through a moving average polynomial which was then deseasonalized by an annual difference before once again restimating our trend. By being able to detrend and deseasonalized we were able to observe weakly stationary features but with one major caveat at annual lags. We observed at annual lags, the seasonality persisted while at other lags it showed relative whiteness. We determined that it may be remedied by an AR(2) model which we evaluated as the best model through P/ACF plots and AIC. The seasonal spike persisted and we hypothesized that we would require a technique beyond our current understanding of time series analysis to remedy this spike.
+
+Moreover, we also conducted a spectral analysis to investigate our claim on the persistent seasonality. We found that our time series has high magnitudes in a low frequency which shows a strong cyclical component and it also repeats at every frequency with weaker magnitudes. Alongside our periodogram, a 95% confidence interval has shown that our peaks have wide bands. We then smoothed our periodogram with a Daniell kernel which reduced the bands and gives us a better estimate of the spectral density. Thus, this analysis has confirmed a persistent cyclical pattern present. 
+
+By costing some reliability of our forecast we continued forward using the Durbin-Levinson algorithm to estimate our parameters and combining our smooth and rough component to forecast our 36 months where iPhone search volume have an overall strong trend upwards with strong seasonality. 
+
+Overall, our analysis was strong though limited by numerous factors that could be added to improve our forecasting. These factors include the introduction of formal tests to verify our assumptions, a methodology to better handle extreme seasonal trends and comparison to competitors. These three factors could drastically improve the accuracy and statistical power of our forecast and future iterations of this data. A question we could investigate further if Samsung sees a decline in September due to Apple announcing a new iPhone as a way to understand if there is shifting between brands as new phones are announced. This can build further context in determining how competitors have a role in influencing our analysis.
+
+# 6. References
+Boyo, S. (2024, January 27). How the Apple iPhone became one of the best-selling products of all time. CNBC. https://www.cnbc.com/2024/01/27/how-the-apple-iphone-changed-the-world.html
+
+Counterpoint Research. (2026, February 22). Global smartphone market share. https://counterpointresearch.com/en/insights/global-smartphone-share
+
+Counterpoint Research. (2025, May 26). U.S. smartphone market share. https://counterpointresearch.com/en/insights/us-smartphone-market-share
+
+Cowpertwait, P. S. P., & Metcalfe, A. V. (2009). Introductory time series with R. Springer. https://doi.org/10.1007/978-0-387-88698-5
+
+Google Trends. (n.d.). iPhone. Retrieved March 12, 2026, from https://trends.google.com/trends/explore?q=iPhone
+
+## R Appendix
+
+```{r, ref.label=knitr::all_labels(), eval = F, echo = T}
+```
